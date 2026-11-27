@@ -92,16 +92,16 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
-        def do_GET(self):
+    def do_GET(self):
         if self.path.split("?", 1)[0] == "/health":
-            self._send(200, "ok")
+           self._send(200, "ok")
         else:
-            self._send(404, "not found")
+           self._send(404, "not found")
 
     def do_POST(self):
         if self.path.split("?", 1)[0] != "/zabbix":
-            self._send(404, "not found")
-            return
+           self._send(404, "not found")
+           return
 
         if self.headers.get("X-Webhook-Secret", "") != SECRET:
             self._send(403, "forbidden")
