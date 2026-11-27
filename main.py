@@ -92,14 +92,14 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
-    def do_GET(self):
-        if self.path.split("?", 1) == "/health":
+        def do_GET(self):
+        if self.path.split("?", 1)[0] == "/health":
             self._send(200, "ok")
         else:
             self._send(404, "not found")
 
     def do_POST(self):
-        if self.path.split("?", 1) != "/zabbix":
+        if self.path.split("?", 1)[0] != "/zabbix":
             self._send(404, "not found")
             return
 
