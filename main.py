@@ -25,9 +25,9 @@ def pick_mark(payload: dict) -> str:
     nseverity = str(payload.get("event_nseverity", "")).strip()
 
     if update_status == "1":
-        return "🛠️"
+        return "🔔"
     if event_value == "0":
-        return "🟢"
+        return "✅"
     if event_value == "1":
         return SEVERITY_MARKS.get(nseverity, "🔴")
     return "⚪"
