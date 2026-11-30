@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 import base64
+import http.client
 import json
 import os
-import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -10,12 +10,12 @@ SECRET = os.environ["ZABBIX_WEBHOOK_SECRET"]
 PORT = int(os.environ.get("PORT", "3000"))
 
 SEVERITY_MARKS = {
-    "5": "🚨",  # Disaster (Чрезвычайная)
-    "4": "🔴",  # High (Высокая)
-    "3": "🟠",  # Average (Средняя)
-    "2": "🟡",  # Warning (Предупреждение)
-    "1": "🔵",  # Information (Информация)
-    "0": "⚪",  # Not classified (Не классифицировано)
+    "5": "🚨",  # Disaster
+    "4": "🔴",  # High
+    "3": "🟠",  # Average
+    "2": "🟡",  # Warning
+    "1": "🔵",  # Information
+    "0": "⚪",  # Not classified
 }
 
 
@@ -24,33 +24,33 @@ def pick_mark(payload: dict) -> str:
     event_value = str(payload.get("event_value", "")).strip()
     nseverity = str(payload.get("event_nseverity", "")).strip()
 
-    # 1. Обновление / подтверждение проблемы
     if update_status == "1":
-        return "📌️"
-
-    # 2. Восстановление (проблема решена)
+        return "🛠️"
     if event_value == "0":
         return "🟢"
-
-    # 3. Новая проблема — выбираем значок по важности (Severity)
     if event_value == "1":
         return SEVERITY_MARKS.get(nseverity, "🔴")
-
     return "⚪"
 
 
 def send_telegram_text(api_token: str, payload: dict) -> None:
-    url = f"https://telegram.org{api_token}/sendMessage"
+    conn = http.client.HTTPSConnection("api.telegram.org", timeout=15)
+    path = f"/bot{api_token.strip()}/sendMessage"
     data = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(
-        url, data=data, headers={"Content-Type": "application/json"}
-    )
-    with urllib.request.urlopen(req, timeout=15) as resp:
-        resp.read()
+    headers = {"Content-Type": "application/json"}
+    try:
+        conn.request("POST", path, body=data, headers=headers)
+        resp = conn.getresponse()
+        resp_body = resp.read().decode("utf-8", errors="replace")
+        if resp.status != 200:
+            raise RuntimeError(f"HTTP {resp.status}: {resp_body}")
+    finally:
+        conn.close()
 
 
 def send_telegram_photo(api_token: str, payload: dict, photo_bytes: bytes) -> None:
-    url = f"https://telegram.org{api_token}/sendPhoto"
+    conn = http.client.HTTPSConnection("api.telegram.org", timeout=20)
+    path = f"/bot{api_token.strip()}/sendPhoto"
     boundary = f"----WebKitFormBoundary{uuid.uuid4().hex}"
     body = bytearray()
 
@@ -78,9 +78,14 @@ def send_telegram_photo(api_token: str, payload: dict, photo_bytes: bytes) -> No
         "Content-Type": f"multipart/form-data; boundary={boundary}",
         "Content-Length": str(len(body)),
     }
-    req = urllib.request.Request(url, data=bytes(body), headers=headers)
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        resp.read()
+    try:
+        conn.request("POST", path, body=bytes(body), headers=headers)
+        resp = conn.getresponse()
+        resp_body = resp.read().decode("utf-8", errors="replace")
+        if resp.status != 200:
+            raise RuntimeError(f"HTTP {resp.status}: {resp_body}")
+    finally:
+        conn.close()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -94,20 +99,20 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path.split("?", 1)[0] == "/health":
-           self._send(200, "ok")
+            self._send(200, "ok")
         else:
-           self._send(404, "not found")
+            self._send(404, "not found")
 
     def do_POST(self):
         if self.path.split("?", 1)[0] != "/zabbix":
-           self._send(404, "not found")
-           return
+            self._send(404, "not found")
+            return
 
         if self.headers.get("X-Webhook-Secret", "") != SECRET:
             self._send(403, "forbidden")
             return
 
-        api_token = self.headers.get("X-Api-Token", "")
+        api_token = self.headers.get("X-Api-Token", "").strip()
         if not api_token:
             self._send(400, "missing api_token header")
             return
@@ -120,14 +125,12 @@ class Handler(BaseHTTPRequestHandler):
             self._send(400, "bad json")
             return
 
-        # Маркировка сообщения по статусу и критичности
         mark = pick_mark(payload)
         text = payload.get("text", "")
         payload["text"] = f"{mark} {text}" if text else mark
 
         photo_b64 = payload.pop("photo_base64", None)
 
-        # Очистка служебных полей Zabbix перед отправкой в Telegram
         for key in (
             "api_token",
             "event_value",
